@@ -229,6 +229,12 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 	return r.buf.Write(b)
 }
 
+// nopWriteCloser wraps an io.Writer and adds a no-op Close method,
+// producing an io.WriteCloser that discards data (used for the null audit logger).
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
+
 // AuditLogger writes proxy events as JSONL to the shared audit log directory.
 type AuditLogger struct {
 	mu  sync.Mutex
@@ -237,14 +243,14 @@ type AuditLogger struct {
 
 func newAuditLogger(dir string) (*AuditLogger, error) {
 	if dir == "" {
-		return &AuditLogger{out: io.NopCloser(io.Discard)}, nil
+		return &AuditLogger{out: nopWriteCloser{io.Discard}}, nil
 	}
 	// Append to proxy-audit.jsonl in the shared eBPF log directory
 	f, err := openAppendFile(dir + "/proxy-audit.jsonl")
 	if err != nil {
 		// Non-fatal: log warning and discard
 		log.Printf("proxy: cannot open audit log in %s: %v", dir, err)
-		return &AuditLogger{out: io.NopCloser(io.Discard)}, nil
+		return &AuditLogger{out: nopWriteCloser{io.Discard}}, nil
 	}
 	return &AuditLogger{out: f}, nil
 }
