@@ -1,0 +1,56 @@
+# ── Build outputs ─────────────────────────────────────────────────────────────
+result/
+result-*
+
+# Go binaries
+bin/
+dist/
+*.test
+coverage.out
+
+# ── Secrets — NEVER commit these ──────────────────────────────────────────────
+result/signing-key
+result/signing-key.pub
+result/signing-key.pub.pem
+*.key
+*.pem
+!nix/**/*.pem      # Nix derivation sample paths are fine
+.env
+.env.*
+secrets/
+*.secret
+
+# ── VM / Firecracker artifacts ────────────────────────────────────────────────
+result/vmlinux
+result/vmlinux.sig
+result/rootfs.img
+result/roothash.txt
+result/roothash.txt.sig
+result/signing-key.pub
+
+# State directories (runtime, not source)
+/var/
+/run/
+
+# ── Database files ────────────────────────────────────────────────────────────
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# ── Nix ───────────────────────────────────────────────────────────────────────
+.direnv/
+.devenv/
+
+# ── Go module cache ───────────────────────────────────────────────────────────
+vendor/
+
+# ── Editor / OS ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

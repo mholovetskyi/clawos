@@ -1,0 +1,27 @@
+{
+  "apiVersion": "clawos.dev/v1",
+  "kind": "Skill",
+  "metadata": {
+    "id": "web-search",
+    "name": "Web Search",
+    "version": "0.1.0",
+    "description": "Performs DuckDuckGo Instant Answer searches. Accepts a JSON query on stdin, returns results on stdout."
+  },
+  "spec": {
+    "capabilities": {
+      "network": {
+        "outbound": ["https://api.duckduckgo.com/"]
+      },
+      "filesystem": {
+        "read": ["/etc/ssl/certs", "/etc/resolv.conf"]
+      }
+    },
+    "sandbox": {
+      "apparmor": "clawos-skill-web-search"
+    },
+    "resources": {
+      "maxMemoryMB": 64,
+      "timeoutSeconds": 10
+    }
+  }
+}

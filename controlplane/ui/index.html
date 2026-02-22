@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ClawOS Control Plane</title>
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/htmx-sse.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Courier New', monospace; background: #0d0d0d; color: #c8ffc8; padding: 24px; }
+    h1 { color: #00ff88; margin-bottom: 24px; font-size: 1.4rem; letter-spacing: 2px; }
+    h2 { color: #00cc66; margin-bottom: 12px; font-size: 1rem; letter-spacing: 1px; border-bottom: 1px solid #1a3a1a; padding-bottom: 6px; }
+    nav { margin-bottom: 24px; }
+    nav a { color: #00ff88; text-decoration: none; margin-right: 20px; font-size: 0.85rem; }
+    nav a:hover { text-decoration: underline; }
+    .section { background: #111; border: 1px solid #1a3a1a; border-radius: 4px; padding: 16px; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th { color: #00cc66; text-align: left; padding: 6px 10px; border-bottom: 1px solid #1a3a1a; }
+    td { padding: 5px 10px; border-bottom: 1px solid #0a1a0a; }
+    tr:hover td { background: #0a1f0a; }
+    .status-running { color: #00ff88; }
+    .status-stopped { color: #ff4444; }
+    .status-unknown { color: #888; }
+    form input, form select { background: #0d0d0d; border: 1px solid #1a3a1a; color: #c8ffc8; padding: 6px 10px; font-family: monospace; font-size: 0.85rem; }
+    form button { background: #003300; border: 1px solid #00ff88; color: #00ff88; padding: 6px 16px; cursor: pointer; font-family: monospace; font-size: 0.85rem; margin-top: 8px; }
+    form button:hover { background: #004400; }
+    .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .form-group { display: flex; flex-direction: column; gap: 4px; }
+    .form-group label { font-size: 0.75rem; color: #888; }
+    #audit-log { height: 200px; overflow-y: auto; font-size: 0.75rem; }
+    #audit-log pre { padding: 2px 0; border-bottom: 1px solid #0a1a0a; color: #8fc88f; word-break: break-all; }
+    .badge { display: inline-block; padding: 1px 6px; border-radius: 2px; font-size: 0.7rem; }
+    .badge-running { background: #003300; color: #00ff88; border: 1px solid #00ff88; }
+    .badge-stopped { background: #330000; color: #ff4444; border: 1px solid #ff4444; }
+  </style>
+</head>
+<body>
+  <h1>&#x1F9B0; ClawOS Control Plane</h1>
+  <nav>
+    <a href="/">Dashboard</a>
+    <a href="/ui/agents.html">Agents</a>
+    <a href="/ui/skills.html">Skills</a>
+    <a href="/ui/audit.html">Audit</a>
+  </nav>
+
+  <!-- Live Agent Table via SSE -->
+  <div class="section">
+    <h2>Active Agents</h2>
+    <div hx-ext="sse" sse-connect="/events/agents" id="agents-sse-root">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Model</th><th>Status</th><th>Gateway IP</th><th>Action</th></tr>
+        </thead>
+        <tbody id="agents-table-body">
+          <tr><td colspan="5" style="color:#555; text-align:center; padding:12px;">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Spawn Form -->
+  <div class="section">
+    <h2>Spawn Agent</h2>
+    <form hx-post="/api/agents" hx-target="#agents-table-body" hx-swap="beforeend">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Name</label>
+          <input name="name" placeholder="my-agent" required>
+        </div>
+        <div class="form-group">
+          <label>Model</label>
+          <input name="model" value="claude-haiku-4-5-20251001">
+        </div>
+        <div class="form-group">
+          <label>Memory (MB)</label>
+          <input name="mem_mb" type="number" value="512" style="width:90px">
+        </div>
+        <div class="form-group">
+          <label>vCPUs</label>
+          <input name="vcpus" type="number" value="1" style="width:70px">
+        </div>
+        <div class="form-group">
+          <label>&nbsp;</label>
+          <button type="submit">Spawn</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Live Audit Stream -->
+  <div class="section">
+    <h2>Live Audit (eBPF Syscalls)</h2>
+    <div id="audit-log"><pre style="color:#555; text-align:center;">Waiting for events...</pre></div>
+  </div>
+
+  <script>
+    // Load initial agent list
+    fetch('/api/agents')
+      .then(r => r.json())
+      .then(agents => {
+        const tbody = document.getElementById('agents-table-body');
+        if (!agents || agents.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="color:#555;text-align:center;padding:12px;">No agents running</td></tr>';
+          return;
+        }
+        tbody.innerHTML = agents.map(a => agentRow(a)).join('');
+      })
+      .catch(() => {});
+
+    // Live agent updates via SSE
+    const agentES = new EventSource('/events/agents');
+    agentES.addEventListener('agents', e => {
+      const ev = JSON.parse(e.data);
+      if (ev.event === 'spawned' && ev.vm) {
+        const tbody = document.getElementById('agents-table-body');
+        // Remove "No agents" placeholder if present
+        const placeholder = tbody.querySelector('td[colspan="5"]');
+        if (placeholder) placeholder.parentElement.remove();
+        tbody.insertAdjacentHTML('beforeend', agentRow(ev.vm));
+      }
+      if (ev.event === 'stopped' && ev.name) {
+        const row = document.getElementById('agent-row-' + ev.name);
+        if (row) row.remove();
+      }
+    });
+
+    // Live audit stream via SSE
+    const auditES = new EventSource('/events/audit');
+    const auditLog = document.getElementById('audit-log');
+    auditES.onmessage = e => {
+      try {
+        const ev = JSON.parse(e.data);
+        const pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(ev);
+        auditLog.insertBefore(pre, auditLog.firstChild);
+        // Keep at most 200 lines
+        while (auditLog.children.length > 200) auditLog.removeChild(auditLog.lastChild);
+      } catch (_) {}
+    };
+
+    function agentRow(a) {
+      const status = a.status || 'unknown';
+      const badge = `<span class="badge badge-${status}">${status}</span>`;
+      const stopBtn = `<button onclick="stopAgent('${a.name}')" style="font-size:0.75rem;padding:2px 8px;">stop</button>`;
+      return `<tr id="agent-row-${a.name}">
+        <td>${a.name || ''}</td>
+        <td>${a.model || ''}</td>
+        <td>${badge}</td>
+        <td>${a.gateway_ip || ''}</td>
+        <td>${stopBtn}</td>
+      </tr>`;
+    }
+
+    function stopAgent(name) {
+      if (!confirm('Stop agent ' + name + '?')) return;
+      fetch('/api/agents/' + name, { method: 'DELETE' })
+        .then(r => { if (r.ok) { const row = document.getElementById('agent-row-' + name); if (row) row.remove(); } });
+    }
+  </script>
+</body>
+</html>

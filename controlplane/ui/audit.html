@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ClawOS — Audit Log</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Courier New', monospace; background: #0d0d0d; color: #c8ffc8; padding: 24px; }
+    h1 { color: #00ff88; margin-bottom: 24px; font-size: 1.4rem; letter-spacing: 2px; }
+    h2 { color: #00cc66; margin-bottom: 12px; font-size: 1rem; }
+    nav { margin-bottom: 24px; }
+    nav a { color: #00ff88; text-decoration: none; margin-right: 20px; font-size: 0.85rem; }
+    .section { background: #111; border: 1px solid #1a3a1a; border-radius: 4px; padding: 16px; margin-bottom: 24px; }
+    .filter-row { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 12px; flex-wrap: wrap; }
+    .filter-group { display: flex; flex-direction: column; gap: 4px; }
+    .filter-group label { font-size: 0.75rem; color: #888; }
+    input, select { background: #0d0d0d; border: 1px solid #1a3a1a; color: #c8ffc8; padding: 5px 8px; font-family: monospace; font-size: 0.8rem; }
+    button { background: #003300; border: 1px solid #00ff88; color: #00ff88; padding: 5px 14px; cursor: pointer; font-family: monospace; font-size: 0.8rem; }
+    button:hover { background: #004400; }
+    #audit-container { height: 480px; overflow-y: auto; font-size: 0.75rem; }
+    .audit-line { padding: 3px 4px; border-bottom: 1px solid #0a1a0a; white-space: pre-wrap; word-break: break-all; }
+    .audit-line:hover { background: #0a1f0a; }
+    .ts { color: #555; margin-right: 8px; }
+    .agent { color: #00cc66; margin-right: 8px; }
+    .syscall { color: #ffcc00; margin-right: 8px; }
+    #live-indicator { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #00ff88; margin-right: 6px; animation: blink 1s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    #live-status { font-size: 0.75rem; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>&#x1F9B0; ClawOS — Audit Log</h1>
+  <nav>
+    <a href="/">Dashboard</a>
+    <a href="/ui/agents.html">Agents</a>
+    <a href="/ui/skills.html">Skills</a>
+    <a href="/ui/audit.html">Audit</a>
+  </nav>
+
+  <div class="section">
+    <h2>eBPF Syscall Events</h2>
+
+    <!-- Filter Bar -->
+    <div class="filter-row">
+      <div class="filter-group">
+        <label>Agent filter</label>
+        <input id="filter-agent" placeholder="agent name" style="width:140px">
+      </div>
+      <div class="filter-group">
+        <label>Since</label>
+        <input id="filter-since" type="datetime-local" style="width:180px">
+      </div>
+      <div class="filter-group">
+        <label>Limit</label>
+        <input id="filter-limit" type="number" value="200" style="width:70px">
+      </div>
+      <div class="filter-group">
+        <label>&nbsp;</label>
+        <button onclick="loadHistory()">Query</button>
+      </div>
+      <div style="margin-left:auto;align-self:center;">
+        <span id="live-indicator"></span><span id="live-status">Connecting to live stream...</span>
+      </div>
+    </div>
+
+    <div id="audit-container">
+      <div style="color:#555;padding:12px;text-align:center;">Loading historical events...</div>
+    </div>
+  </div>
+
+  <script>
+    let liveEvents = [];
+    let historicalEvents = [];
+
+    function renderLine(ev) {
+      try {
+        const parsed = typeof ev === 'string' ? JSON.parse(ev) : ev;
+        const ts = parsed.timestamp ? `<span class="ts">${parsed.timestamp}</span>` : '';
+        const agent = parsed.agent_id ? `<span class="agent">${parsed.agent_id}</span>` : '';
+        const syscall = parsed.syscall ? `<span class="syscall">sys:${parsed.syscall}</span>` : '';
+        const rest = JSON.stringify(parsed, ['pid','comm','ret'], 2).replace(/\n/g, ' ');
+        return `<div class="audit-line">${ts}${agent}${syscall}${rest}</div>`;
+      } catch (_) {
+        return `<div class="audit-line">${ev}</div>`;
+      }
+    }
+
+    async function loadHistory() {
+      const agent = document.getElementById('filter-agent').value;
+      const since = document.getElementById('filter-since').value;
+      const limit = document.getElementById('filter-limit').value;
+
+      let url = '/api/audit?limit=' + (limit || 200);
+      if (agent) url += '&agent=' + encodeURIComponent(agent);
+      if (since) url += '&since=' + encodeURIComponent(new Date(since).toISOString());
+
+      const container = document.getElementById('audit-container');
+      container.innerHTML = '<div style="color:#555;padding:12px;text-align:center;">Loading...</div>';
+
+      try {
+        const resp = await fetch(url);
+        const events = await resp.json();
+        if (!events || events.length === 0) {
+          container.innerHTML = '<div style="color:#555;padding:12px;text-align:center;">No events found</div>';
+          return;
+        }
+        container.innerHTML = events.map(e => renderLine(e)).join('');
+      } catch (err) {
+        container.innerHTML = '<div style="color:#ff4444;padding:12px;">Error: ' + err.message + '</div>';
+      }
+    }
+
+    // Live stream
+    const liveStatus = document.getElementById('live-status');
+    const indicator = document.getElementById('live-indicator');
+    const container = document.getElementById('audit-container');
+
+    const es = new EventSource('/events/audit');
+    es.onopen = () => {
+      liveStatus.textContent = 'Live stream connected';
+      indicator.style.background = '#00ff88';
+    };
+    es.onerror = () => {
+      liveStatus.textContent = 'Live stream disconnected (retrying...)';
+      indicator.style.background = '#ff4444';
+    };
+    es.onmessage = e => {
+      const line = renderLine(e.data);
+      container.insertAdjacentHTML('afterbegin', line);
+      // Keep max 500 lines
+      while (container.children.length > 500) container.removeChild(container.lastChild);
+    };
+
+    // Load initial history
+    loadHistory();
+  </script>
+</body>
+</html>

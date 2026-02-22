@@ -1,0 +1,115 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://clawos.local/schemas/skill-manifest/v1",
+  "title": "ClawOS Skill Manifest",
+  "description": "Declares a ClawOS skill package with its capability requirements and sandbox configuration.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "clawos.dev/v1",
+      "description": "Schema version."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Skill",
+      "description": "Resource kind — always 'Skill'."
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$",
+          "description": "Unique skill identifier (lowercase, hyphens only)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable skill name."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "Semantic version."
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "required": ["capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "network": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "outbound": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Allowed outbound URL prefixes (e.g. 'https://')."
+                }
+              }
+            },
+            "filesystem": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "read": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Readable path prefixes."
+                },
+                "write": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Writable path prefixes."
+                }
+              }
+            }
+          }
+        },
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apparmor": {
+              "type": "string",
+              "description": "AppArmor profile name to confine the skill process."
+            },
+            "seccomp": {
+              "type": "string",
+              "description": "Path to seccomp filter JSON relative to the skill package."
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxMemoryMB": {
+              "type": "integer",
+              "minimum": 16,
+              "description": "Maximum memory limit in MiB."
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Execution timeout in seconds."
+            }
+          }
+        }
+      }
+    }
+  }
+}
